@@ -1,4 +1,4 @@
-import { Codacyrc, Engine, ToolResult } from "codacy-seed"
+import { Codacyrc, Engine, FileError, ToolResult } from "codacy-seed"
 import { ESLint } from "eslint"
 import fs from "fs"
 
@@ -52,13 +52,74 @@ async function lintFilesChunkByChunk (eslint: ESLint, chunksOfFiles: string[][])
   const results: ToolResult[] = []
   let filesLinted = 0
   for (const chunkOfFiles of chunksOfFiles) {
-    const chunkResults = await eslint.lintFiles(chunkOfFiles)
-    filesLinted += chunkResults.length
-    results.push(...convertResults(chunkResults))
+    results.push(...await lintChunk(eslint, chunkOfFiles))
+    filesLinted += chunkOfFiles.length
   }
   debug(`engine: linting chunks finished, ${filesLinted} files linted`)
 
   return results
+}
+
+export async function lintChunk (eslint: ESLint, files: string[]): Promise<ToolResult[]> {
+  try {
+    return convertResults(await eslint.lintFiles(files))
+  } catch (error) {
+    if (isNoConfigFoundError(error)) {
+      const filesWithConfig = await withoutFilesMissingConfig(eslint, files)
+      if (!filesWithConfig.length) throw error
+      return lintChunk(eslint, filesWithConfig)
+    }
+    if (!crashedFileOf(error)) throw error
+
+    debug(`engine: a rule crashed, linting ${files.length} files one by one`)
+    const results: ToolResult[] = []
+    const crashes: FileError[] = []
+    for (const file of files) {
+      const fileResults = await lintSingleFile(eslint, file)
+      if (fileResults instanceof FileError) {
+        crashes.push(fileResults)
+      } else {
+        results.push(...fileResults)
+      }
+    }
+    if (crashes.length === files.length) throw error
+    return [...results, ...crashes]
+  }
+}
+
+async function lintSingleFile (eslint: ESLint, file: string): Promise<ToolResult[] | FileError> {
+  try {
+    return convertResults(await eslint.lintFiles([file]))
+  } catch (error) {
+    const crashedFile = crashedFileOf(error)
+    if (!crashedFile) throw error
+
+    console.error(`engine: skipping "${crashedFile}" after a rule crashed: ${error.message}`)
+    return new FileError(crashedFile, error.message)
+  }
+}
+
+async function withoutFilesMissingConfig (eslint: ESLint, files: string[]): Promise<string[]> {
+  const filesWithConfig: string[] = []
+  for (const file of files) {
+    try {
+      await eslint.calculateConfigForFile(file)
+      filesWithConfig.push(file)
+    } catch (error) {
+      if (!isNoConfigFoundError(error)) throw error
+      console.error(`engine: skipping "${file}": ${error.message}`)
+    }
+  }
+  return filesWithConfig
+}
+
+function isNoConfigFoundError (error: unknown): boolean {
+  return (error as { "messageTemplate"?: string })?.messageTemplate === "no-config-found"
+}
+
+function crashedFileOf (error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined
+  return /^Occurred while linting (.+?)(?::\d+)?$/m.exec(error.message)?.[1]
 }
 
 async function chunkFilesByTotalSize(files: string[], maxChunkSize: number): Promise<string[][]> {
