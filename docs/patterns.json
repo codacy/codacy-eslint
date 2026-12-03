@@ -17190,7 +17190,7 @@
       "category": "Security",
       "scanType": "SCA",
       "parameters": [],
-      "enabled": true
+      "enabled": false
     },
     {
       "patternId": "security-node_detect-unhandled-async-errors",
@@ -17198,7 +17198,7 @@
       "category": "Security",
       "scanType": "SCA",
       "parameters": [],
-      "enabled": true
+      "enabled": false
     },
     {
       "patternId": "security-node_disable-ssl-across-node-server",
