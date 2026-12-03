@@ -1,5 +1,5 @@
 import { FileError, Issue, ToolResult } from "codacy-seed"
-import { ESLint } from "eslint"
+import { ESLint, Linter } from "eslint"
 
 import { isBlacklisted } from "./blacklist"
 import { computeSuggestion } from "./computeSuggestion"
@@ -24,7 +24,7 @@ export function convertResults(eslintResults: ESLint.LintResult[]): ToolResult[]
     const hasSuggestions = process.env.SUGGESTIONS === "true" && typeof source === "string"
 
     for (const m of messages) {
-      if (!m.ruleId || isBlacklisted(m.ruleId)) continue
+      if (!m.ruleId || isBlacklisted(m.ruleId) || isMissingRuleDefinition(m)) continue
 
       const patternId = patternIdToCodacy(m.ruleId)
       const suggestion
@@ -38,4 +38,8 @@ export function convertResults(eslintResults: ESLint.LintResult[]): ToolResult[]
   }
 
   return results
+}
+
+function isMissingRuleDefinition (message: Linter.LintMessage): boolean {
+  return message.message === `Definition for rule '${message.ruleId}' was not found.`
 }

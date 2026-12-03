@@ -27,17 +27,54 @@ export const engineImpl: Engine = async function (
   debug(files)
   debug(options)
 
-  const eslint = new ESLint(options)
-
   // Check if there are any glob patterns in the files array
-  const results = files.some((file: string) => /\*|\?|\[/.test(file))
-    ? convertResults(await eslint.lintFiles(files))
-    : await lintFilesInChunks(eslint, files)
+  const results = await lintStubbingMissingPlugins(options, async (eslint) =>
+    files.some((file: string) => /\*|\?|\[/.test(file))
+      ? convertResults(await eslint.lintFiles(files))
+      : lintFilesInChunks(eslint, files)
+  )
 
   debug(`engine: ${results.length} issues/errors found`)
 
   debug("engine: finished")
   return results.map((r) => r.relativeTo(srcDirPath))
+}
+
+export async function lintStubbingMissingPlugins (
+  options: ESLint.Options,
+  lint: (eslint: ESLint) => Promise<ToolResult[]>
+): Promise<ToolResult[]> {
+  const stubbedPlugins: Record<string, ESLint.Plugin> = {}
+  for (;;) {
+    try {
+      return await lint(new ESLint({
+        ...options,
+        "plugins": {
+          ...options.plugins,
+          ...stubbedPlugins
+        }
+      }))
+    } catch (error) {
+      const missingPlugin = missingPluginOf(error)
+      if (!options.useEslintrc || !missingPlugin || stubbedPlugins[missingPlugin]) throw error
+
+      console.error(`engine: plugin "${missingPlugin}" is not available, linting without it`)
+      stubbedPlugins[missingPlugin] = {
+        "rules": {},
+        "configs": new Proxy({}, { "get": () => ({}) })
+      }
+    }
+  }
+}
+
+interface PluginMissingError {
+  "messageTemplate"?: string;
+  "messageData"?: { "pluginName"?: string };
+}
+
+function missingPluginOf (error: unknown): string | undefined {
+  const { messageTemplate, messageData } = (error ?? {}) as PluginMissingError
+  return messageTemplate === "plugin-missing" ? messageData?.pluginName : undefined
 }
 
 async function lintFilesInChunks (eslint: ESLint, files: string[]): Promise<ToolResult[]> {
