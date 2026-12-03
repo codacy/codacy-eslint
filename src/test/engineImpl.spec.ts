@@ -5,7 +5,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 
-import { lintChunk } from "../engineImpl"
+import { lintChunk, lintStubbingMissingPlugins } from "../engineImpl"
 
 const crashingPlugin = {
   "rules": {
@@ -128,5 +128,46 @@ describe("lintChunk", () => {
     })
 
     await rejects(lintChunk(eslint, ["scripts/a.js", "scripts/b.js"]), /No ESLint configuration found/)
+  })
+})
+
+describe("lintStubbingMissingPlugins", () => {
+  const missingPluginConfig = JSON.stringify({
+    "root": true,
+    "plugins": ["not-installed-codacy-test"],
+    "extends": ["plugin:not-installed-codacy-test/recommended"],
+    "rules": {
+      "not-installed-codacy-test/some-rule": "error",
+      "no-unused-vars": "error"
+    }
+  })
+
+  it("should lint without a missing plugin when using the repository configuration", async () => {
+    const dir = createProject({
+      ".eslintrc.json": missingPluginConfig,
+      "a.js": "var unused"
+    })
+    const options: ESLint.Options = {
+      "cwd": dir,
+      "useEslintrc": true
+    }
+
+    const results = await lintStubbingMissingPlugins(options, async (eslint) => lintChunk(eslint, ["a.js"]))
+
+    deepEqual(results.map((r: Issue) => r.patternId), ["no-unused-vars"])
+  })
+
+  it("should fail on a missing plugin when not using the repository configuration", async () => {
+    const dir = createProject({ "a.js": "var unused" })
+    const options: ESLint.Options = {
+      "cwd": dir,
+      "useEslintrc": false,
+      "overrideConfig": { "plugins": ["not-installed-codacy-test"]}
+    }
+
+    await rejects(
+      lintStubbingMissingPlugins(options, async (eslint) => lintChunk(eslint, ["a.js"])),
+      /not-installed-codacy-test/
+    )
   })
 })
