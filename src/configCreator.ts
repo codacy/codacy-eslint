@@ -4,7 +4,7 @@ import { existsSync } from "fs-extra"
 import { cloneDeep, fromPairs, isEmpty, partition } from "lodash"
 import path from "path"
 
-import { isBlacklisted } from "./blacklist"
+import { isBlacklisted, isBlacklistedOnlyFromResults } from "./blacklist"
 import { DocGenerator } from "./docGenerator"
 import { defaultOptions } from "./eslintDefaultOptions"
 import { getAllRules, getPluginsName } from "./eslintPlugins"
@@ -152,7 +152,10 @@ function getPatternsUniquePrefixes (patterns: Pattern[]) {
 function convertPatternsToEslintRules (patterns: Pattern[]): {
   [name: string]: Linter.RuleLevel | Linter.RuleLevelAndOptions;
 } {
-  const pairs = patterns.map((pattern: Pattern) => {
+  const reportedPatterns = patterns.filter((pattern: Pattern) =>
+    !isBlacklistedOnlyFromResults(patternIdToEslint(pattern.patternId))
+  )
+  const pairs = reportedPatterns.map((pattern: Pattern) => {
     const patternId = patternIdToEslint(pattern.patternId)
     if (!pattern.parameters) {
       return [patternId, "error"]

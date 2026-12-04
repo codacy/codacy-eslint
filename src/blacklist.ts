@@ -25,7 +25,10 @@ const blacklistRegexes: RegExp[] = [
   /(?<!@stylistic\/)lines-between-class-members/,
   /@typescript-eslint\/brace-style/,
   /@typescript-eslint\/indent/,
-  /(?<=^|\s)wrap-iife(?=\s|$)/,
+  /(?<=^|\s)wrap-iife(?=\s|$)/
+]
+
+const resultsBlacklistRegexes: RegExp[] = [
   /@typescript-eslint\/no-unsafe-argument/,
   /@typescript-eslint\/no-unsafe-assignment/,
   /@typescript-eslint\/no-unsafe-call/,
@@ -49,4 +52,10 @@ export function isBlacklisted (ruleId: string): boolean {
 // but still supports it with eslint config file
 export function isBlacklistedOnlyFromDocumentation (ruleId: string): boolean {
   return testRegex(documentationBlacklistRegexes, ruleId)
+}
+
+// Keeps a pattern in the documentation, so existing configurations
+// stay valid, but never runs it nor reports its results
+export function isBlacklistedOnlyFromResults (ruleId: string): boolean {
+  return testRegex(resultsBlacklistRegexes, ruleId)
 }
