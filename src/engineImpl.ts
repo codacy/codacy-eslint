@@ -67,14 +67,16 @@ export async function lintStubbingMissingPlugins (
   }
 }
 
-interface PluginMissingError {
+interface PluginLoadError {
+  "message"?: string;
   "messageTemplate"?: string;
   "messageData"?: { "pluginName"?: string };
 }
 
 function missingPluginOf (error: unknown): string | undefined {
-  const { messageTemplate, messageData } = (error ?? {}) as PluginMissingError
-  return messageTemplate === "plugin-missing" ? messageData?.pluginName : undefined
+  const { message, messageTemplate, messageData } = (error ?? {}) as PluginLoadError
+  if (messageTemplate === "plugin-missing") return messageData?.pluginName
+  return /^Failed to load plugin '([^']+)' declared in /.exec(message ?? "")?.[1]
 }
 
 async function lintFilesInChunks (eslint: ESLint, files: string[]): Promise<ToolResult[]> {
