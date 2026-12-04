@@ -1,4 +1,5 @@
 import cp from "child_process"
+import os from "os"
 import path from "path"
 
 function parseTimeoutMilliseconds(timeoutSecondsString?: string): number | undefined {
@@ -19,6 +20,11 @@ if (timeoutMilliseconds !== undefined) {
   }, timeoutMilliseconds);
 }
 
-child.on('exit', (code) => {
-  process.exit(code)
+child.on('exit', (code, signal) => {
+  process.exit(code ?? exitCodeForSignal(signal))
 })
+
+function exitCodeForSignal(signal: NodeJS.Signals | null): number {
+  if (signal === "SIGABRT") return 137
+  return 128 + (signal ? os.constants.signals[signal] : 0)
+}
