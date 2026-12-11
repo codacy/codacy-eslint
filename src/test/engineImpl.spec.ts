@@ -157,6 +157,34 @@ describe("lintStubbingMissingPlugins", () => {
     deepEqual(results.map((r: Issue) => r.patternId), ["no-unused-vars"])
   })
 
+  it("should lint without a plugin that fails to load when using the repository configuration", async () => {
+    const dir = createProject({
+      ".eslintrc.json": JSON.stringify({
+        "root": true,
+        "plugins": ["broken-codacy-test"],
+        "extends": ["plugin:broken-codacy-test/recommended"],
+        "rules": {
+          "broken-codacy-test/some-rule": "error",
+          "no-unused-vars": "error"
+        }
+      }),
+      "node_modules/eslint-plugin-broken-codacy-test/package.json": JSON.stringify({
+        "name": "eslint-plugin-broken-codacy-test",
+        "main": "index.js"
+      }),
+      "node_modules/eslint-plugin-broken-codacy-test/index.js": "require(\"not-installed-codacy-test/compiler\")",
+      "a.js": "var unused"
+    })
+    const options: ESLint.Options = {
+      "cwd": dir,
+      "useEslintrc": true
+    }
+
+    const results = await lintStubbingMissingPlugins(options, async (eslint) => lintChunk(eslint, ["a.js"]))
+
+    deepEqual(results.map((r: Issue) => r.patternId), ["no-unused-vars"])
+  })
+
   it("should fail on a missing plugin when not using the repository configuration", async () => {
     const dir = createProject({ "a.js": "var unused" })
     const options: ESLint.Options = {
