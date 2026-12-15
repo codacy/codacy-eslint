@@ -29,10 +29,39 @@ describe("withOwnPropertyGuard (detect-object-injection)", () => {
       }`), 0)
   })
 
-  it("does not report a read guarded by Object.hasOwn alone", () => {
+  it("still reports a read guarded by Object.hasOwn alone, since the key may be an object", () => {
     strictEqual(countReports(lookup + `
       const labelOf = (field) => (Object.hasOwn(lookup, field) ? lookup[field] : undefined)
+      `), 1)
+  })
+
+  it("does not report a read guarded by typeof and Object.hasOwn when the key is a string", () => {
+    strictEqual(countReports(lookup + `
+      const labelOf = (field) => (typeof field === "string" && Object.hasOwn(lookup, field) ? lookup[field] : undefined)
       `), 0)
+  })
+
+  it("still reports a read in a loop whose key is written later in the loop", () => {
+    strictEqual(countReports(lookup + `
+      function f(key) {
+        if (typeof key === "string" && Object.hasOwn(lookup, key)) {
+          while (true) {
+            const v = lookup[key]
+            key = "__proto__"
+          }
+        }
+      }`), 1)
+  })
+
+  it("does not report a read in a loop whose key is never written", () => {
+    strictEqual(countReports(lookup + `
+      function f(key) {
+        if (typeof key === "string" && Object.hasOwn(lookup, key)) {
+          for (const item of [1, 2]) {
+            const v = lookup[key]
+          }
+        }
+      }`), 0)
   })
 
   it("does not report a read guarded in an if block", () => {
@@ -54,14 +83,14 @@ describe("withOwnPropertyGuard (detect-object-injection)", () => {
   it("does not report a read whose lookup is a member chain guarded on the same chain", () => {
     strictEqual(countReports(`
       function fieldOf(group, field) {
-        return group && Object.hasOwn(group.fields, field) ? group.fields[field] : undefined
+        return group && typeof field === "string" && Object.hasOwn(group.fields, field) ? group.fields[field] : undefined
       }`), 0)
   })
 
   it("still reports a member-chain read guarded on a different member chain", () => {
     strictEqual(countReports(`
       function fieldOf(group, other, field) {
-        return group && Object.hasOwn(other.fields, field) ? group.fields[field] : undefined
+        return group && typeof field === "string" && Object.hasOwn(other.fields, field) ? group.fields[field] : undefined
       }`), 1)
   })
 

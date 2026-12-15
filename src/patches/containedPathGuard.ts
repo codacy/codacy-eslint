@@ -4,7 +4,8 @@ import * as ESTree from "estree"
 // Wraps eslint-plugin-security's `detect-non-literal-fs-filename` rule. The upstream rule
 // looks only at the syntax of each filename argument, so it reports every fs call whose
 // path comes from a local function. This wrapper drops a report when every flagged
-// argument is one of these proven-safe shapes:
+// argument is one of these proven-safe shapes. `resolve` and `join` must be imported from
+// the `path` module (or `node:path`), and every binding involved must be immutable:
 //
 //   A. a local call whose helper checks containment before returning the path:
 //        function underRoot(file) {
@@ -12,13 +13,16 @@ import * as ESTree from "estree"
 //          if (!path.startsWith(base + sep)) throw new Error("outside")
 //          return path
 //        }
-//      Whatever the arguments are, the returned path is under `base`.
+//      Whatever the arguments are, the returned path is under `base`. The check must be a
+//      top-level statement of the helper that always throws when it fails.
 //
-//   B. a local call whose helper resolves a fixed root against helper parameters only,
-//      and whose call-site arguments are a closed set (string literals, conditionals of
-//      them, or constants bound to them):
+//   B. a local call whose helper resolves a trusted root against helper parameters only,
+//      and whose call-site arguments are closed values (string literals, conditionals of
+//      them, or constants bound to them). An omitted parameter must have a closed default:
 //        function repoFile(name) { return resolve(ROOT, name) }
 //        repoFile("rules.ts")  /  repoFile(flag ? "a.ts" : "b.ts")
+//      A trusted root is a constant bound once, to a literal or to a path call over
+//      trusted values, and never written after initialization.
 //
 //   C. a `const` binding whose initializer is one of the above, or a literal.
 //
@@ -26,10 +30,21 @@ import * as ESTree from "estree"
 // non-closed argument, is reported exactly as the upstream rule reports it.
 
 const MAX_DEPTH = 5
+const PATH_MODULES = new Set(["path", "node:path"])
 const PATH_FUNCTIONS = new Set(["resolve", "join"])
+const PATH_SEPARATOR = new Set(["sep"])
+
+const FUNCTION_TYPES = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression"
+])
 
 type SourceCodeLike = { "getScope": (node: ESTree.Node) => Scope.Scope }
 type LocalFunction = ESTree.FunctionDeclaration | ESTree.FunctionExpression | ESTree.ArrowFunctionExpression
+
+// Loose view of a scope definition, so the import and declaration shapes can be checked
+type DefinitionLike = { "type": string; "node": ESTree.Node; "parent"?: ESTree.Node | null }
 
 export function withContainedPathGuard (rule: Rule.RuleModule): Rule.RuleModule {
   return {
@@ -103,13 +118,56 @@ function isClosedValue (expr: ESTree.Node, sourceCode: SourceCodeLike, depth: nu
   }
 }
 
+// Values that cannot be attacker-controlled: literals, `__dirname`, constants bound once
+// to such values, and path calls over such values. Parameters are never trusted.
+function isTrustedValue (expr: ESTree.Node, sourceCode: SourceCodeLike, depth: number): boolean {
+  if (depth > MAX_DEPTH) return false
+  switch (expr.type) {
+    case "Literal":
+      return true
+    case "TemplateLiteral":
+      return expr.expressions.length === 0
+    case "Identifier": {
+      const variable = resolveVariable(expr, sourceCode)
+      if (!variable || variable.defs.length === 0) return expr.name === "__dirname"
+      if (variable.defs.some(d => d.type === "Parameter") || isWrittenAfterInit(variable)) return false
+      const init = constantInitializer(expr, sourceCode)
+      return init !== null && isTrustedValue(init, sourceCode, depth + 1)
+    }
+    case "CallExpression":
+      return isPathCall(expr, sourceCode)
+        && expr.arguments.every(arg => arg.type !== "SpreadElement" && isTrustedValue(arg, sourceCode, depth + 1))
+    default:
+      return false
+  }
+}
+
 function isSafeHelperCall (call: ESTree.CallExpression, sourceCode: SourceCodeLike, depth: number): boolean {
   if (call.callee.type !== "Identifier") return false
   const fn = localFunction(call.callee, sourceCode)
   if (!fn) return false
   if (hasContainmentCheck(fn, sourceCode)) return true
   return hasFixedRoot(fn, sourceCode)
-    && call.arguments.every(arg => arg.type !== "SpreadElement" && isClosedValue(arg, sourceCode, depth + 1))
+    && suppliesClosedArguments(call, fn, sourceCode, depth)
+}
+
+// Every parameter must be a plain name that receives a closed argument. A parameter the
+// call omits must have a closed default, otherwise the helper would see `undefined`.
+function suppliesClosedArguments (
+  call: ESTree.CallExpression,
+  fn: LocalFunction,
+  sourceCode: SourceCodeLike,
+  depth: number
+): boolean {
+  if (call.arguments.some(arg => arg.type === "SpreadElement")) return false
+  return fn.params.every((param, index) => {
+    const name = param.type === "AssignmentPattern" ? param.left : param
+    if (name.type !== "Identifier") return false
+    if (index < call.arguments.length) {
+      return isClosedValue(call.arguments[index], sourceCode, depth + 1)
+    }
+    return param.type === "AssignmentPattern" && isClosedValue(param.right, sourceCode, depth + 1)
+  })
 }
 
 // Case A: `const p = resolve(R, ...)`, then `if (!p.startsWith(R + sep)) throw ...`, then `return p`
@@ -122,9 +180,9 @@ function hasContainmentCheck (fn: LocalFunction, sourceCode: SourceCodeLike): bo
   const pName = ret.argument.name
 
   const declIndex = statements.findIndex(s => declaresConst(s, pName))
-  if (declIndex < 0 || declIndex > last) return false
+  if (declIndex < 0) return false
   const pInit = constInitOf(statements[declIndex], pName)
-  if (!pInit || pInit.type !== "CallExpression" || !isPathCall(pInit)) return false
+  if (!pInit || pInit.type !== "CallExpression" || !isPathCall(pInit, sourceCode)) return false
   const root = pInit.arguments[0]
   if (!root || root.type !== "Identifier") return false
   const rootVar = resolveVariable(root, sourceCode)
@@ -133,20 +191,18 @@ function hasContainmentCheck (fn: LocalFunction, sourceCode: SourceCodeLike): bo
   return statements.some((s, index) =>
     index > declIndex && index < last
     && s.type === "IfStatement"
-    && isStartsWithGuard(s.test, pName, root.name)
-    && throwsDirectly(s.consequent)
+    && isStartsWithGuard(s.test, pName, root.name, sourceCode)
+    && alwaysThrows(s.consequent)
   )
 }
 
-// Case B: the helper returns `resolve(ROOT, ...)` with a non-parameter ROOT, and the
-// remaining path parts are parameters or literals or constant literals
+// Case B: the helper returns `resolve(ROOT, ...)` with a trusted ROOT, and the remaining
+// path parts are the helper's own parameters or constants bound to closed values
 function hasFixedRoot (fn: LocalFunction, sourceCode: SourceCodeLike): boolean {
   const returned = returnedExpression(fn)
-  if (!returned || returned.type !== "CallExpression" || !isPathCall(returned)) return false
+  if (!returned || returned.type !== "CallExpression" || !isPathCall(returned, sourceCode)) return false
   const [root, ...parts] = returned.arguments
-  if (!root || root.type !== "Identifier") return false
-  const rootVar = resolveVariable(root, sourceCode)
-  if (!rootVar || rootVar.defs.length === 0 || rootVar.defs.some(d => isParameterOf(d, fn))) return false
+  if (!root || root.type !== "Identifier" || !isTrustedValue(root, sourceCode, 0)) return false
 
   return parts.every(part => {
     if (part.type === "SpreadElement") return false
@@ -155,8 +211,13 @@ function hasFixedRoot (fn: LocalFunction, sourceCode: SourceCodeLike): boolean {
     const variable = resolveVariable(part, sourceCode)
     if (!variable) return false
     if (variable.defs.some(d => isParameterOf(d, fn))) return true
-    return constantInitializer(part, sourceCode) !== null
+    return isConstantClosed(part, sourceCode)
   })
+}
+
+function isConstantClosed (id: ESTree.Identifier, sourceCode: SourceCodeLike): boolean {
+  const init = constantInitializer(id, sourceCode)
+  return init !== null && isClosedValue(init, sourceCode, 0)
 }
 
 function returnedExpression (fn: LocalFunction): ESTree.Expression | null {
@@ -167,15 +228,27 @@ function returnedExpression (fn: LocalFunction): ESTree.Expression | null {
   return only.type === "ReturnStatement" && only.argument ? only.argument : null
 }
 
-function isPathCall (call: ESTree.CallExpression): boolean {
+// `resolve(...)` or `join(...)` imported from the path module, or `path.resolve(...)`
+// where `path` is the path module. A same-named function from another module is not trusted.
+function isPathCall (call: ESTree.CallExpression, sourceCode: SourceCodeLike): boolean {
   const callee = call.callee
-  if (callee.type === "Identifier") return PATH_FUNCTIONS.has(callee.name)
+  if (callee.type === "Identifier") return isImportedFromPath(callee, PATH_FUNCTIONS, sourceCode)
   return callee.type === "MemberExpression" && !callee.computed
     && callee.property.type === "Identifier" && PATH_FUNCTIONS.has(callee.property.name)
+    && isPathModule(callee.object, sourceCode)
 }
 
-// `root.startsWith(R + sep)` where `sep` is `sep`, `path.sep`, or a literal separator
-function isStartsWithGuard (test: ESTree.Expression, pName: string, rName: string): boolean {
+// `path.sep`, or `sep` imported from the path module, or a literal separator
+function isSeparator (expr: ESTree.Node, sourceCode: SourceCodeLike): boolean {
+  if (expr.type === "Identifier") return isImportedFromPath(expr, PATH_SEPARATOR, sourceCode)
+  if (expr.type === "MemberExpression" && !expr.computed && expr.property.type === "Identifier") {
+    return expr.property.name === "sep" && isPathModule(expr.object, sourceCode)
+  }
+  return expr.type === "Literal" && (expr.value === "/" || expr.value === "\\")
+}
+
+// `!p.startsWith(R + sep)` where R is the root the path was resolved against
+function isStartsWithGuard (test: ESTree.Expression, pName: string, rName: string, sourceCode: SourceCodeLike): boolean {
   if (test.type !== "UnaryExpression" || test.operator !== "!") return false
   const call = test.argument
   if (call.type !== "CallExpression" || call.arguments.length !== 1) return false
@@ -190,20 +263,34 @@ function isStartsWithGuard (test: ESTree.Expression, pName: string, rName: strin
   const prefix = call.arguments[0]
   if (prefix.type !== "BinaryExpression" || prefix.operator !== "+") return false
   if (prefix.left.type !== "Identifier" || prefix.left.name !== rName) return false
-  return isSeparator(prefix.right)
+  return isSeparator(prefix.right, sourceCode)
 }
 
-function isSeparator (expr: ESTree.Node): boolean {
-  if (expr.type === "Identifier") return expr.name === "sep"
-  if (expr.type === "MemberExpression" && !expr.computed && expr.property.type === "Identifier") {
-    return expr.property.name === "sep"
-  }
-  return expr.type === "Literal" && (expr.value === "/" || expr.value === "\\")
-}
-
-function throwsDirectly (statement: ESTree.Statement): boolean {
+// True if every path through the statement throws: the first statement that can leave the
+// block early (return, break, continue) must not come before a top-level throw.
+function alwaysThrows (statement: ESTree.Statement): boolean {
   if (statement.type === "ThrowStatement") return true
-  return statement.type === "BlockStatement" && statement.body.some(s => s.type === "ThrowStatement")
+  if (statement.type !== "BlockStatement") return false
+  for (const s of statement.body) {
+    if (s.type === "ThrowStatement") return true
+    if (mayExit(s)) return false
+  }
+  return false
+}
+
+function mayExit (node: ESTree.Node): boolean {
+  if (node.type === "ReturnStatement" || node.type === "BreakStatement" || node.type === "ContinueStatement") {
+    return true
+  }
+  if (FUNCTION_TYPES.has(node.type)) return false
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue
+    const items: unknown[] = Array.isArray(value) ? value : [value]
+    for (const item of items) {
+      if (item && typeof (item as ESTree.Node).type === "string" && mayExit(item as ESTree.Node)) return true
+    }
+  }
+  return false
 }
 
 function declaresConst (statement: ESTree.Statement, name: string): boolean {
@@ -222,6 +309,8 @@ function constInitOf (statement: ESTree.Statement, name: string): ESTree.Express
 function localFunction (id: ESTree.Identifier, sourceCode: SourceCodeLike): LocalFunction | null {
   const variable = resolveVariable(id, sourceCode)
   if (!variable || variable.defs.length !== 1) return null
+  // A function binding that is assigned again after its declaration may hold another function
+  if (isWrittenAfterInit(variable)) return null
   const def = variable.defs[0]
   if (def.type === "FunctionName" && def.node.type === "FunctionDeclaration") return def.node
   if (def.type === "Variable") {
@@ -243,6 +332,44 @@ function constantInitializer (id: ESTree.Identifier, sourceCode: SourceCodeLike)
   const declarator = def.node
   if (declarator.type !== "VariableDeclarator" || declarator.id.type !== "Identifier" || !declarator.init) return null
   return declarator.init
+}
+
+function singleDefinition (id: ESTree.Identifier, sourceCode: SourceCodeLike): DefinitionLike | null {
+  const variable = resolveVariable(id, sourceCode)
+  if (!variable || variable.defs.length !== 1) return null
+  return variable.defs[0] as unknown as DefinitionLike
+}
+
+// A named import `{ name }` from the path module, with `name` in `names`
+function isImportedFromPath (id: ESTree.Identifier, names: Set<string>, sourceCode: SourceCodeLike): boolean {
+  const def = singleDefinition(id, sourceCode)
+  if (!def || def.type !== "ImportBinding" || def.node.type !== "ImportSpecifier") return false
+  const declaration = def.parent
+  return declaration?.type === "ImportDeclaration"
+    && PATH_MODULES.has(String(declaration.source.value))
+    && def.node.imported.type === "Identifier"
+    && names.has(def.node.imported.name)
+}
+
+// The path module itself: a default or namespace import, or `const x = require("path")`
+function isPathModule (expr: ESTree.Node, sourceCode: SourceCodeLike): boolean {
+  if (expr.type !== "Identifier") return false
+  const def = singleDefinition(expr, sourceCode)
+  if (!def) return false
+  if (def.type === "ImportBinding") {
+    const declaration = def.parent
+    return (def.node.type === "ImportDefaultSpecifier" || def.node.type === "ImportNamespaceSpecifier")
+      && declaration?.type === "ImportDeclaration"
+      && PATH_MODULES.has(String(declaration.source.value))
+  }
+  const init = constantInitializer(expr, sourceCode)
+  if (!init || init.type !== "CallExpression") return false
+  const callee = init.callee
+  if (callee.type !== "Identifier" || callee.name !== "require" || resolveVariable(callee, sourceCode) !== null) {
+    return false
+  }
+  const [source] = init.arguments
+  return init.arguments.length === 1 && source.type === "Literal" && PATH_MODULES.has(String(source.value))
 }
 
 function isParameterOf (def: Scope.Definition, fn: LocalFunction): boolean {

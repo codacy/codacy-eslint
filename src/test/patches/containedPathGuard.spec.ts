@@ -66,13 +66,13 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
   })
 
   it("does not report a read of a helper result for a single literal argument", () => {
-    strictEqual(countReports(header + `
+    strictEqual(countReports((header + `
       const ROOT = resolve(base, "config")
       function fixed(name) {
         return join(ROOT, name)
       }
       const text = readFileSync(fixed("rules.ts"), "utf8")
-    `.replace("import { resolve, sep }", "import { resolve, join, sep }")), 0)
+    `).replace("import { resolve, sep }", "import { resolve, join, sep }")), 0)
   })
 
   it("still reports a read through a helper without a containment check and with a non-closed argument", () => {
@@ -135,6 +135,20 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
     `), 1)
   })
 
+  it("still reports a containment-checked helper that is reassigned to an unsafe function", () => {
+    strictEqual(countReports(header + `
+      function underRoot(file) {
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) throw new Error("outside")
+        return path
+      }
+      underRoot = (file) => file
+      export function load(file) {
+        return readFileSync(underRoot(file), "utf8")
+      }
+    `), 1)
+  })
+
   it("still reports a helper with a fixed root when a call-site argument is not closed", () => {
     strictEqual(countReports(header + `
       const ROOT = resolve(base, "config")
@@ -143,6 +157,87 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
       }
       export function load(file) {
         return readFileSync(fixed(file), "utf8")
+      }
+    `), 1)
+  })
+
+  it("still reports when resolve and sep come from a module other than path", () => {
+    strictEqual(countReports(`
+      import { readFileSync } from "node:fs"
+      import { resolve, sep } from "./custom-path"
+      const base = "/repo"
+      function underRoot(file) {
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) throw new Error("outside")
+        return path
+      }
+      export function load(file) {
+        return readFileSync(underRoot(file), "utf8")
+      }
+    `), 1)
+  })
+
+  it("still reports a containment check that can return before it throws", () => {
+    strictEqual(countReports(header + `
+      function underRoot(file, flag) {
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) {
+          if (flag) return path
+          throw new Error("outside")
+        }
+        return path
+      }
+      export function load(file, flag) {
+        return readFileSync(underRoot(file, flag), "utf8")
+      }
+    `), 1)
+  })
+
+  it("does not report a fixed-root helper whose omitted parameter has a closed default", () => {
+    strictEqual(countReports(header + `
+      const ROOT = resolve(base, "config")
+      function fixed(name = "rules.ts") {
+        return resolve(ROOT, name)
+      }
+      export function load() {
+        return readFileSync(fixed(), "utf8")
+      }
+    `), 0)
+  })
+
+  it("still reports a fixed-root helper whose omitted parameter comes from the environment", () => {
+    strictEqual(countReports(header + `
+      const ROOT = resolve(base, "config")
+      function fixed(name = process.argv[2]) {
+        return resolve(ROOT, name)
+      }
+      export function load() {
+        return readFileSync(fixed(), "utf8")
+      }
+    `), 1)
+  })
+
+  it("still reports a fixed-root helper whose root is reassigned", () => {
+    strictEqual(countReports(header + `
+      let ROOT = resolve(base, "config")
+      ROOT = resolve(process.argv[2], "x")
+      function fixed(name) {
+        return resolve(ROOT, name)
+      }
+      export function load(file) {
+        return readFileSync(fixed("rules.ts"), "utf8")
+      }
+    `), 1)
+  })
+
+  it("still reports a fixed-root helper whose root comes from the environment", () => {
+    strictEqual(countReports(header + `
+      const ROOT = process.argv[2]
+      function fixed(name) {
+        return resolve(ROOT, name)
+      }
+      export function load() {
+        return readFileSync(fixed("rules.ts"), "utf8")
       }
     `), 1)
   })

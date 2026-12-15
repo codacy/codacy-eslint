@@ -9,18 +9,28 @@ import * as ESTree from "estree"
 //   if (Object.hasOwn(group.fields, field)) { return group.fields[field] }
 //
 // `Object.hasOwn(lookup, key)` is true only for own properties, so the read cannot reach
-// inherited members such as `__proto__` or `constructor`; the `typeof` check is not needed.
+// inherited members such as `__proto__` or `constructor`. The key must also be proven a
+// primitive by `typeof`, because an object key can convert to different names on each call.
 //
 // The guard is recognised only when:
 //   - it is the test of an enclosing `?:`, `if`, or the left side of `&&` that the read
 //     sits in (the read must be in the guarded branch, and not inside a nested function);
-//   - it contains `Object.hasOwn(lookup, key)` where `Object` is the global and `lookup`
+//   - it contains `typeof key` equal to "string", "number" or "symbol", and
+//     `Object.hasOwn(lookup, key)` where `Object` is the global and `lookup`
 //     is an identifier or a non-computed member chain (`a`, `a.b`, `a.b.c`);
 //   - `lookup` and `key` resolve to the same variables at the guard and at the read;
 //   - no variable rooted at `lookup` or `key` is written between the guard and the read,
 //     and no function inside the guarded construct writes them.
 // Known limit: a function called (not defined) inside the guarded construct that mutates
 // the lookup is not seen. Anything else is reported exactly as the upstream rule reports it.
+
+const LOOP_TYPES = new Set([
+  "WhileStatement",
+  "DoWhileStatement",
+  "ForStatement",
+  "ForInStatement",
+  "ForOfStatement"
+])
 
 const FUNCTION_TYPES = new Set([
   "FunctionDeclaration",
@@ -67,8 +77,11 @@ function isOwnPropertyGuardedRead (node: ESTree.Node, sourceCode: SourceCodeLike
   const keyVar = resolveVariable(key, sourceCode)
   if (!tableVar || !keyVar) return false
 
-  const guardsRead = (test: ESTree.Expression) =>
-    flattenAnd(test).some(c => isHasOwnCheck(c, lookup, key, sourceCode))
+  const guardsRead = (test: ESTree.Expression) => {
+    const conjuncts = flattenAnd(test)
+    return conjuncts.some(c => isHasOwnCheck(c, lookup, key, sourceCode))
+      && conjuncts.some(c => isPrimitiveKeyCheck(c, key, sourceCode))
+  }
 
   let child: ESTree.Node = node
   let parent = parentOf(node)
@@ -141,6 +154,22 @@ function flattenAnd (expr: ESTree.Expression): ESTree.Expression[] {
   return [expr]
 }
 
+// `typeof key` equal to "string", "number" or "symbol" (either operand order). A primitive
+// key converts to a property name without side effects, so the `hasOwn` check and the read
+// see the same name. An object key could convert differently on each call.
+const PRIMITIVE_TYPEOF = new Set(["string", "number", "symbol"])
+
+function isPrimitiveKeyCheck (expr: ESTree.Node, key: ESTree.Identifier, sourceCode: SourceCodeLike): boolean {
+  if (expr.type !== "BinaryExpression" || expr.operator !== "===") return false
+  const isTypeofKey = (e: ESTree.Node) =>
+    e.type === "UnaryExpression" && e.operator === "typeof"
+    && e.argument.type === "Identifier" && sameChain(e.argument, key, sourceCode)
+  const isPrimitiveName = (e: ESTree.Node) =>
+    e.type === "Literal" && typeof e.value === "string" && PRIMITIVE_TYPEOF.has(e.value)
+  return isTypeofKey(expr.left) && isPrimitiveName(expr.right)
+    || isPrimitiveName(expr.left) && isTypeofKey(expr.right)
+}
+
 // `Object.hasOwn(lookup, key)`, with `Object` not shadowed by a local declaration.
 // The key argument is checked against the read's key by the caller's variable comparison.
 function isHasOwnCheck (
@@ -176,6 +205,22 @@ function writesKeyOrTableBefore (
   variables: Scope.Variable[],
   sourceCode: SourceCodeLike
 ): boolean {
+  // A loop between the read and the guard can run the read again after a later write in
+  // the same loop, so every write inside such a loop counts as before the read.
+  const loops: ESTree.Node[] = []
+  for (let n: ESTree.Node | undefined = parentOf(read); n && n !== construct; n = parentOf(n)) {
+    if (LOOP_TYPES.has(n.type)) loops.push(n)
+  }
+  for (const loop of loops) {
+    for (const [n] of walk(loop, false)) {
+      const writesVariable = writeTargets(n).some(id => {
+        const variable = resolveVariable(id, sourceCode)
+        return variable !== null && variables.includes(variable)
+      })
+      if (writesVariable) return true
+    }
+  }
+
   for (const [n, inFunction] of walk(construct, false)) {
     for (const id of writeTargets(n)) {
       const variable = resolveVariable(id, sourceCode)
