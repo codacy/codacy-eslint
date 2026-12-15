@@ -10,21 +10,26 @@ const typedExtensions = [".ts", ".tsx", ".mts", ".cts", ".vue"]
 const typeScriptExtensions = [".ts", ".tsx", ".mts", ".cts"]
 const skippedDirectories = ["node_modules", "build", ".git"]
 const augmentation = /^\s*declare\s+(module\s+["'`]|global\b)/m
+const moduleSyntax = /^(import|export)\b(?!\s*\()/m
 
-function findAugmentingFiles (dirPath: string): string[] {
+function declaresGlobals (source: string): boolean {
+  return augmentation.test(source) || !moduleSyntax.test(source)
+}
+
+function findFilesDeclaringGlobals (dirPath: string): string[] {
   const found: string[] = []
   // nosemgrep
   for (const entry of fs.readdirSync(dirPath, { "withFileTypes": true })) {
     // nosemgrep
     const entryPath = path.join(dirPath, entry.name)
     if (entry.isDirectory()) {
-      if (!skippedDirectories.includes(entry.name)) found.push(...findAugmentingFiles(entryPath))
+      if (!skippedDirectories.includes(entry.name)) found.push(...findFilesDeclaringGlobals(entryPath))
     } else if (
       entry.isFile()
       && typeScriptExtensions.includes(path.extname(entry.name))
       && !entry.name.endsWith(".d.ts")
       // nosemgrep
-      && augmentation.test(fs.readFileSync(entryPath, "utf8"))
+      && declaresGlobals(fs.readFileSync(entryPath, "utf8"))
     ) {
       found.push(entryPath)
     }
@@ -45,15 +50,13 @@ export function createTsconfigForFiles (
   if (!typedFiles.length) return undefined
 
   try {
-    const baseTsconfig = fs.readJsonSync(baseTsconfigPath)
     // nosemgrep
     const filesToLint = typedFiles.map((file) => path.resolve(srcDirPath, file))
     const tsconfig = {
-      "compilerOptions": baseTsconfig.compilerOptions,
-      "files": [...new Set([...filesToLint, ...findAugmentingFiles(srcDirPath)])],
+      "extends": baseTsconfigPath,
+      "files": [...new Set([...filesToLint, ...findFilesDeclaringGlobals(srcDirPath)])],
       // nosemgrep
-      "include": [path.join(srcDirPath, "**/*.d.ts")],
-      "exclude": baseTsconfig.exclude
+      "include": [path.join(srcDirPath, "**/*.d.ts")]
     }
 
     const tsconfigPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "codacy-eslint-")), "tsconfig.json")

@@ -1,63 +1,75 @@
 import { deepEqual, equal } from "assert"
 import { ESLint } from "eslint"
 import fs from "fs"
-import os from "os"
 import path from "path"
+import ts from "typescript"
 
 import { createTsconfigForFiles, withProject } from "../tsconfigForFiles"
+import { createProject } from "./createProject"
 
-function createProject (files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codacy-eslint-"))
-  for (const [name, content] of Object.entries(files)) {
-    // nosemgrep
-    fs.mkdirSync(path.dirname(path.join(dir, name)), { "recursive": true })
-    // nosemgrep
-    fs.writeFileSync(path.join(dir, name), content)
-  }
-  return dir
+const baseTsconfig = JSON.stringify({
+  "compilerOptions": { "strictNullChecks": true },
+  "include": ["**/*"],
+  "exclude": ["**/node_modules/**/*"]
+})
+
+function resolvedFiles (tsconfigPath: string): string[] {
+  const parsed = ts.getParsedCommandLineOfConfigFile(tsconfigPath, {}, {
+    ...ts.sys,
+    "onUnRecoverableConfigFileDiagnostic": () => undefined
+  })
+  return parsed.fileNames.sort()
 }
 
-const baseTsconfig = {
-  "compilerOptions": { "strictNullChecks": true },
-  "include": ["/src/**/*"],
-  "exclude": ["/src/**/node_modules/**/*"]
+function generatedFiles (tsconfigPath: string): string[] {
+  // nosemgrep
+  return JSON.parse(fs.readFileSync(tsconfigPath, "utf8")).files.sort()
 }
 
 describe("createTsconfigForFiles", () => {
-  it("should list only the TypeScript files to lint, plus the declaration files", () => {
+  it("should resolve to the files to lint and the declaration files, keeping the base exclusions", () => {
     const dir = createProject({
-      "base-tsconfig.json": JSON.stringify(baseTsconfig),
-      "src/a.ts": "",
+      "tsconfig.json": baseTsconfig,
+      "src/a.ts": "export const a = 1\n",
       "src/b.js": "",
-      "src/pages/[id].tsx": ""
+      "src/c.ts": "export const c = 1\n",
+      "src/pages/[id].tsx": "export default 1\n",
+      "src/types/global.d.ts": "declare const VERSION: string\n",
+      "node_modules/lib/index.d.ts": "declare const LIB: string\n"
     })
 
-    const tsconfigPath = createTsconfigForFiles(dir, ["src/a.ts", "src/b.js", "src/pages/[id].tsx"], path.join(dir, "base-tsconfig.json"))
+    const tsconfigPath = createTsconfigForFiles(dir, ["src/a.ts", "src/b.js", "src/pages/[id].tsx"], path.join(dir, "tsconfig.json"))
 
-    // nosemgrep
-    deepEqual(JSON.parse(fs.readFileSync(tsconfigPath, "utf8")), {
-      "compilerOptions": baseTsconfig.compilerOptions,
-      "files": [path.join(dir, "src/a.ts"), path.join(dir, "src/pages/[id].tsx")],
-      "include": [path.join(dir, "**/*.d.ts")],
-      "exclude": baseTsconfig.exclude
-    })
+    deepEqual(resolvedFiles(tsconfigPath), [
+      path.join(dir, "src/a.ts"),
+      path.join(dir, "src/pages/[id].tsx"),
+      path.join(dir, "src/types/global.d.ts")
+    ])
+    equal(ts.getParsedCommandLineOfConfigFile(tsconfigPath, {}, {
+      ...ts.sys,
+      "onUnRecoverableConfigFileDiagnostic": () => undefined
+    }).options.strictNullChecks, true)
   })
 
-  it("should add the TypeScript files that augment modules or the global scope", () => {
+  it("should add the TypeScript files that declare globals", () => {
     const dir = createProject({
-      "base-tsconfig.json": JSON.stringify(baseTsconfig),
-      "a.ts": "",
+      "tsconfig.json": baseTsconfig,
+      "a.ts": "export const a = 1\n",
       "router.ts": "declare module \"vue-router\" {\n  interface RouteMeta { title: string }\n}\nexport {}\n",
       "window.ts": "declare global {\n  interface Window { app: string }\n}\nexport {}\n",
-      "node_modules/lib/augment.ts": "declare global {}\n",
-      "other.ts": "export const declared = \"declare module\"\n"
+      "globals.ts": "interface AppConfig { name: string }\n",
+      "namespace.ts": "namespace App {\n  export const name = \"app\"\n}\n",
+      "lazy.ts": "export const load = () => import(\"./a\")\n",
+      "other.ts": "export const declared = \"declare module\"\n",
+      "node_modules/lib/augment.ts": "declare global {}\n"
     })
 
-    const tsconfigPath = createTsconfigForFiles(dir, ["a.ts"], path.join(dir, "base-tsconfig.json"))
+    const tsconfigPath = createTsconfigForFiles(dir, ["a.ts"], path.join(dir, "tsconfig.json"))
 
-    // nosemgrep
-    deepEqual(JSON.parse(fs.readFileSync(tsconfigPath, "utf8")).files.sort(), [
+    deepEqual(generatedFiles(tsconfigPath), [
       path.join(dir, "a.ts"),
+      path.join(dir, "globals.ts"),
+      path.join(dir, "namespace.ts"),
       path.join(dir, "router.ts"),
       path.join(dir, "window.ts")
     ])
@@ -65,34 +77,52 @@ describe("createTsconfigForFiles", () => {
 
   it("should not create a tsconfig when files are globs", () => {
     const dir = createProject({
-      "base-tsconfig.json": JSON.stringify(baseTsconfig),
+      "tsconfig.json": baseTsconfig,
       "a.ts": ""
     })
 
-    equal(createTsconfigForFiles(dir, ["**/*.ts"], path.join(dir, "base-tsconfig.json")), undefined)
+    equal(createTsconfigForFiles(dir, ["**/*.ts"], path.join(dir, "tsconfig.json")), undefined)
   })
 
   it("should not create a tsconfig when there are no TypeScript files", () => {
     const dir = createProject({
-      "base-tsconfig.json": JSON.stringify(baseTsconfig),
+      "tsconfig.json": baseTsconfig,
       "a.js": ""
     })
 
-    equal(createTsconfigForFiles(dir, ["a.js"], path.join(dir, "base-tsconfig.json")), undefined)
+    equal(createTsconfigForFiles(dir, ["a.js"], path.join(dir, "tsconfig.json")), undefined)
+  })
+
+  it("should not create a tsconfig when it cannot be written", () => {
+    const dir = createProject({
+      "tsconfig.json": baseTsconfig,
+      "a.ts": "export const a = 1\n",
+      "not-a-directory": ""
+    })
+    const tmpdir = process.env.TMPDIR
+    process.env.TMPDIR = path.join(dir, "not-a-directory")
+
+    try {
+      equal(createTsconfigForFiles(dir, ["a.ts"], path.join(dir, "tsconfig.json")), undefined)
+    } finally {
+      if (tmpdir === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = tmpdir
+    }
   })
 
   it("should give type-aware rules the types of files outside the list", async () => {
     const dir = createProject({
-      "base-tsconfig.json": JSON.stringify(baseTsconfig),
+      "tsconfig.json": baseTsconfig,
       "a.ts": "import { load } from \"./b\"\nload()\n",
       "b.ts": "export async function load (): Promise<number> { return 1 }\n"
     })
-    const tsconfigPath = createTsconfigForFiles(dir, ["a.ts"], path.join(dir, "base-tsconfig.json"))
+    const tsconfigPath = createTsconfigForFiles(dir, ["a.ts"], path.join(dir, "tsconfig.json"))
     const options = withProject({
       "cwd": dir,
       "useEslintrc": false,
+      "resolvePluginsRelativeTo": __dirname,
       "baseConfig": {
-        "parser": "@typescript-eslint/parser",
+        "parser": require.resolve("@typescript-eslint/parser"),
         "plugins": ["@typescript-eslint"],
         "rules": { "@typescript-eslint/no-floating-promises": "error" },
         "overrides": [
