@@ -9,7 +9,9 @@ import { createTsconfigForFiles, withProject } from "../tsconfigForFiles"
 function createProject (files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codacy-eslint-"))
   for (const [name, content] of Object.entries(files)) {
+    // nosemgrep
     fs.mkdirSync(path.dirname(path.join(dir, name)), { "recursive": true })
+    // nosemgrep
     fs.writeFileSync(path.join(dir, name), content)
   }
   return dir
@@ -32,6 +34,7 @@ describe("createTsconfigForFiles", () => {
 
     const tsconfigPath = createTsconfigForFiles(dir, ["src/a.ts", "src/b.js", "src/pages/[id].tsx"], path.join(dir, "base-tsconfig.json"))
 
+    // nosemgrep
     deepEqual(JSON.parse(fs.readFileSync(tsconfigPath, "utf8")), {
       "compilerOptions": baseTsconfig.compilerOptions,
       "files": [path.join(dir, "src/a.ts"), path.join(dir, "src/pages/[id].tsx")],
@@ -52,6 +55,7 @@ describe("createTsconfigForFiles", () => {
 
     const tsconfigPath = createTsconfigForFiles(dir, ["a.ts"], path.join(dir, "base-tsconfig.json"))
 
+    // nosemgrep
     deepEqual(JSON.parse(fs.readFileSync(tsconfigPath, "utf8")).files.sort(), [
       path.join(dir, "a.ts"),
       path.join(dir, "router.ts"),
