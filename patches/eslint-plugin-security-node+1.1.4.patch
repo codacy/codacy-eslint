@@ -1,0 +1,70 @@
+diff --git a/node_modules/eslint-plugin-security-node/lib/rules/detect-improper-exception-handling.js b/node_modules/eslint-plugin-security-node/lib/rules/detect-improper-exception-handling.js
+index c9d3ba0..44e49a4 100644
+--- a/node_modules/eslint-plugin-security-node/lib/rules/detect-improper-exception-handling.js
++++ b/node_modules/eslint-plugin-security-node/lib/rules/detect-improper-exception-handling.js
+@@ -48,11 +48,11 @@ module.exports = {
+ 										if (calleeArgs[arg].type === 'CallExpression') {
+ 											callbacks.push(calleeArgs[arg].type)
+ 										}
+-										if (isErrCallbackFunc(calleeArgs[arg])) {
++										if (isErrCallbackFunc(calleeArgs[arg]) && calleeArgs[arg].body.type === 'BlockStatement') {
+ 											if (calleeArgs[arg].body.body.length > 0) {
+ 												let functionBody = calleeArgs[arg].body.body
+ 												for (let i in functionBody) {
+-													if (functionBody[i].type === 'ExpressionStatement') {
++													if (functionBody[i].type === 'ExpressionStatement' && functionBody[i].expression.callee) {
+ 														if (functionBody[i].expression.callee.hasOwnProperty('object') 
+ 															&& functionBody[i].expression.callee.hasOwnProperty('property')) {
+ 															let objectName = functionBody[i].expression.callee.object.name
+diff --git a/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-async-errors.js b/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-async-errors.js
+index 89511de..fab99fb 100644
+--- a/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-async-errors.js
++++ b/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-async-errors.js
+@@ -38,6 +38,7 @@ function isIfWithReturn (bodyArg) {
+ 
+ function isTryCatchStatement (bodyArg) {
+   return bodyArg.type === 'TryStatement' &&
++    bodyArg.handler !== null &&
+     bodyArg.handler.type === 'CatchClause' &&
+     bodyArg.handler.param &&
+     /^(e|err|error|Error|anySpecificError)$/.test(bodyArg.handler.param.name)
+diff --git a/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-event-errors.js b/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-event-errors.js
+index cac9f60..3855a00 100644
+--- a/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-event-errors.js
++++ b/node_modules/eslint-plugin-security-node/lib/rules/detect-unhandled-event-errors.js
+@@ -11,6 +11,7 @@ function isErrCallbackFunc (calleeArg) {
+ }
+ 
+ function isNewExpressionErrHandler (calleeArg) {
++	if (!calleeArg.callee) return true
+ 	const errorHandlerRegex = calleeArg.callee.name === 'Error' // update this
+ 	return calleeArg.type === 'NewExpression' && errorHandlerRegex
+ }
+@@ -88,6 +89,9 @@ module.exports = {
+ 										let calleeArgs = node.arguments
+ 										let errorHandlers = []
+ 										for (let arg = 1; arg < calleeArgs.length; arg++) {
++											if (isErrCallbackFunc(calleeArgs[arg]) && calleeArgs[arg].body.type !== 'BlockStatement') {
++												continue
++											}
+ 											if (calleeArgs[arg].type === 'CallExpression') {
+ 												errorHandlers.push(calleeArgs[arg].type)
+ 											}
+@@ -95,7 +99,7 @@ module.exports = {
+ 												if (calleeArgs[arg].body.body.length > 0) {
+ 													let functionBody = calleeArgs[arg].body.body
+ 													for (let i in functionBody) {
+-														if (functionBody[i].type === 'ExpressionStatement') {
++														if (functionBody[i].type === 'ExpressionStatement' && functionBody[i].expression.callee) {
+ 															if (functionBody[i].expression.callee.hasOwnProperty('object') 
+ 																&& functionBody[i].expression.callee.hasOwnProperty('property')) {
+ 																let objectName = functionBody[i].expression.callee.object.name
+@@ -125,7 +129,7 @@ module.exports = {
+ 													break
+ 												}
+ 											}
+-											if (errorHandlers.length === 0) {
++											if (errorHandlers.length === 0 && calleeArgs[arg].body) {
+ 												context.report({
+ 													node: node,
+ 													messageId: 'msg_improper_func_body',
