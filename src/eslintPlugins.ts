@@ -130,14 +130,20 @@ const packageNames: string[] = [
 
 ]
 
-const plugins = Promise.all(packageNames.map(async (packageName) => {
-  const rules = packageNames.includes(packageName)
-    ? await getModuleRules(packageName)
-    : []
-  const name = packageName.replace(/(\/eslint-plugin$|eslint-plugin-)/, "")
+function pluginName (packageName: string): string {
+  return packageName.replace(/(\/eslint-plugin$|eslint-plugin-)/, "")
+}
 
-  return { packageName, name, rules }
-})) as Promise<Plugin[]>
+let plugins: Promise<Plugin[]> | undefined
+
+function loadPlugins (): Promise<Plugin[]> {
+  plugins ??= Promise.all(packageNames.map(async (packageName) => ({
+    packageName,
+    "name": pluginName(packageName),
+    "rules": await getModuleRules(packageName)
+  })))
+  return plugins
+}
 
 const baseRules = Array.from(new Linter().getRules().entries())
   .map(([ruleId, rule]): [string, Rule.RuleModule] => [
@@ -155,6 +161,11 @@ const ruleWrappers: Record<string, Record<string, (rule: Rule.RuleModule) => Rul
   "@typescript-eslint/eslint-plugin": {
     "no-explicit-any": withInferWildcardAnyExemption
   }
+let baseRules: [string, Rule.RuleModule][] | undefined
+
+function getBaseRules (): [string, Rule.RuleModule][] {
+  baseRules ??= Array.from(new Linter().getRules().entries())
+  return baseRules
 }
 
 async function getModuleRules (packageName: string) {
@@ -169,7 +180,7 @@ async function getModuleRules (packageName: string) {
 }
 
 async function getPluginsRules (): Promise<[string, Rule.RuleModule][]> {
-  return (await plugins)
+  return (await loadPlugins())
     .filter((plugin) => plugin.rules)
     .flatMap((plugin) => Object.entries(plugin.rules)
       .map(([patternId, rule]) => [
@@ -183,18 +194,18 @@ export async function pluginByPackageName (packageName: string): Promise<Plugin>
   const defaultPlugin = {
     "packageName": "eslint",
     "name": "eslint",
-    "rules": baseRules.map(([, rule]) => rule) as Rule.RuleModule[]
+    "rules": getBaseRules().map(([, rule]) => rule)
   }
 
-  return (await plugins).find(plugin => plugin.packageName === packageName) ?? defaultPlugin
+  return (await loadPlugins()).find(plugin => plugin.packageName === packageName) ?? defaultPlugin
 }
 
 export async function getPluginsName (): Promise<string[]> {
-  return (await plugins).map(plugin => plugin.name)
+  return packageNames.map(pluginName)
 }
 
 export async function getAllRules (): Promise<[string, Rule.RuleModule][]> {
-  return baseRules
+  return getBaseRules()
     .concat(await getPluginsRules())
     .filter(([patternId ]) =>
       patternId

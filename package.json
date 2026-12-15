@@ -32,7 +32,7 @@
     "preupgrade": "npx npm-check-updates -u -x @teambit/react.eslint-config-bit-react,eslint && npx npm-check-updates -u -t minor eslint,eslint-plugin-lodash",
     "upgrade": "npm install --legacy-peer-deps --omit=dev",
     "postupgrade": "npm run build:docs",
-    "postinstall": "npx update-browserslist-db@latest"
+    "postinstall": "patch-package --error-on-fail && npx update-browserslist-db@latest"
   },
   "husky": {
     "hooks": {
@@ -365,6 +365,7 @@
     "npm": "^10.8.0",
     "npm-check-updates": "^16.14.20",
     "nx": "^19.0.4",
+    "patch-package": "^8.0.1",
     "prettier": "^3.2.5",
     "prettier-plugin-tailwindcss": "^0.6.6",
     "react": "^18.3.1",

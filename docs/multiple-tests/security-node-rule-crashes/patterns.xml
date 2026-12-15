@@ -1,0 +1,5 @@
+<module name="root">
+    <module name="security-node_detect-unhandled-async-errors" />
+    <module name="security-node_detect-unhandled-event-errors" />
+    <module name="security-node_detect-improper-exception-handling" />
+</module>
