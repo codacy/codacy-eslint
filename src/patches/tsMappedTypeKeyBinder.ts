@@ -3,7 +3,7 @@ import { Rule } from "eslint"
 // Wraps the core `no-unused-vars` rule. Its JavaScript scope analysis reports the key
 // binder of a TypeScript mapped type as unused, although the binder is used syntactically:
 //
-//   type Table<K extends PropertyKey> = { readonly [P in K]: string };
+//   type Labels<K extends PropertyKey> = { readonly [Q in K]: string };
 //
 // Only that binder is exempt. Every other report, including a real unused variable or
 // type parameter, is reported as before. In TypeScript files the typescript-eslint rule

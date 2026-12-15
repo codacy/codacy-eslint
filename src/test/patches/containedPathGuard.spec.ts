@@ -22,31 +22,31 @@ const countReports = (code: string): number => {
 const header = `
 import { readFileSync } from "node:fs"
 import { resolve, sep } from "node:path"
-const dir = "/repo"
+const base = "/repo"
 `
 
 describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
   it("does not report a read of a path returned by a containment-checked helper", () => {
     strictEqual(countReports(header + `
-      function inside(file) {
-        const path = resolve(dir, file)
-        if (!path.startsWith(dir + sep)) throw new Error("outside")
+      function underRoot(file) {
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) throw new Error("outside")
         return path
       }
-      const checksPath = inside("checks.ts")
-      const checks = readFileSync(checksPath, "utf8").split("\\n")
+      const rulesPath = underRoot("rules.ts")
+      const checks = readFileSync(rulesPath, "utf8").split("\\n")
     `), 0)
   })
 
   it("does not report a call to a containment-checked helper with a non-literal argument", () => {
     strictEqual(countReports(header + `
-      function inside(file) {
-        const path = resolve(dir, file)
-        if (!path.startsWith(dir + sep)) { throw new Error("outside") }
+      function underRoot(file) {
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) { throw new Error("outside") }
         return path
       }
       export function load(file) {
-        const path = inside(file)
+        const path = underRoot(file)
         return readFileSync(path, "utf8")
       }
     `), 0)
@@ -54,7 +54,7 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
 
   it("does not report a read of a helper result over a closed set of two internal names", () => {
     strictEqual(countReports(header + `
-      const ROOT = resolve(dir, "config")
+      const ROOT = resolve(base, "config")
       function fixed(name) {
         return resolve(ROOT, name)
       }
@@ -67,18 +67,18 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
 
   it("does not report a read of a helper result for a single literal argument", () => {
     strictEqual(countReports(header + `
-      const ROOT = resolve(dir, "config")
+      const ROOT = resolve(base, "config")
       function fixed(name) {
         return join(ROOT, name)
       }
-      const text = readFileSync(fixed("checks.ts"), "utf8")
+      const text = readFileSync(fixed("rules.ts"), "utf8")
     `.replace("import { resolve, sep }", "import { resolve, join, sep }")), 0)
   })
 
   it("still reports a read through a helper without a containment check and with a non-closed argument", () => {
     strictEqual(countReports(header + `
       function unsafe(file) {
-        return resolve(dir, file)
+        return resolve(base, file)
       }
       export function load(file) {
         return readFileSync(unsafe(file), "utf8")
@@ -96,14 +96,14 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
 
   it("still reports a helper whose check does not guard the path it returns", () => {
     strictEqual(countReports(header + `
-      function inside(file) {
-        const path = resolve(dir, file)
+      function underRoot(file) {
+        const path = resolve(base, file)
         const other = resolve(file)
-        if (!other.startsWith(dir + sep)) throw new Error("outside")
+        if (!other.startsWith(base + sep)) throw new Error("outside")
         return path
       }
       export function load(file) {
-        return readFileSync(inside(file), "utf8")
+        return readFileSync(underRoot(file), "utf8")
       }
     `), 1)
   })
@@ -111,33 +111,33 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
   it("still reports a containment check on a different root than the one resolved", () => {
     strictEqual(countReports(header + `
       const other = "/elsewhere"
-      function inside(file) {
-        const path = resolve(dir, file)
+      function underRoot(file) {
+        const path = resolve(base, file)
         if (!path.startsWith(other + sep)) throw new Error("outside")
         return path
       }
       export function load(file) {
-        return readFileSync(inside(file), "utf8")
+        return readFileSync(underRoot(file), "utf8")
       }
     `), 1)
   })
 
   it("still reports a containment check that does not throw", () => {
     strictEqual(countReports(header + `
-      function inside(file) {
-        const path = resolve(dir, file)
-        if (!path.startsWith(dir + sep)) console.log("outside")
+      function underRoot(file) {
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) console.log("outside")
         return path
       }
       export function load(file) {
-        return readFileSync(inside(file), "utf8")
+        return readFileSync(underRoot(file), "utf8")
       }
     `), 1)
   })
 
   it("still reports a helper with a fixed root when a call-site argument is not closed", () => {
     strictEqual(countReports(header + `
-      const ROOT = resolve(dir, "config")
+      const ROOT = resolve(base, "config")
       function fixed(name) {
         return resolve(ROOT, name)
       }

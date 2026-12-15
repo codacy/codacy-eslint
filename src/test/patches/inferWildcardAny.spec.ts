@@ -26,7 +26,7 @@ const countReports = (code: string): number => {
 describe("withInferWildcardAnyExemption (no-explicit-any)", () => {
   it("does not report a wildcard any used only to match an inferred type argument", () => {
     strictEqual(countReports(`
-      type CreateRecordInput = typeof forming.ops.createRecord extends ChangeDef<infer In, any, any> ? In : never;
+      type MakeItemInput = typeof registry.ops.makeItem extends Operation<infer In, any, any> ? In : never;
     `), 0)
   })
 
@@ -44,19 +44,19 @@ describe("withInferWildcardAnyExemption (no-explicit-any)", () => {
 
   it("still reports an any nested inside a type argument that is not a direct wildcard", () => {
     strictEqual(countReports(`
-      type T<X> = X extends ChangeDef<infer In, Box<any>, any> ? In : never;
+      type T<X> = X extends Operation<infer In, Box<any>, any> ? In : never;
     `), 1)
   })
 
   it("still reports an any in a conditional with no infer in the matched reference", () => {
     strictEqual(countReports(`
-      type T<X> = X extends ChangeDef<string, any, any> ? X : never;
+      type T<X> = X extends Operation<string, any, any> ? X : never;
     `), 2)
   })
 
   it("still reports an any in the true branch of a conditional type", () => {
     strictEqual(countReports(`
-      type T<X> = X extends ChangeDef<infer In, any, any> ? (In | any) : never;
+      type T<X> = X extends Operation<infer In, any, any> ? (In | any) : never;
     `), 1)
   })
 })

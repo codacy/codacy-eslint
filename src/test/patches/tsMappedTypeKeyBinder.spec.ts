@@ -23,8 +23,8 @@ const countReports = (code: string): number => {
 describe("withMappedTypeKeyExemption (no-unused-vars)", () => {
   it("does not report a mapped-type key binder whose value type is uniform", () => {
     strictEqual(countReports(`
-      type Table<K extends PropertyKey> = { readonly [P in K]: string };
-      export type T = Table<"a">;
+      type Labels<K extends PropertyKey> = { readonly [Q in K]: string };
+      export type T = Labels<"a">;
     `), 0)
   })
 

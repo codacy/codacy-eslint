@@ -2,25 +2,25 @@ import { Rule, Scope } from "eslint"
 import * as ESTree from "estree"
 
 // Wraps eslint-plugin-security's `detect-object-injection` rule and drops a report
-// for `table[key]` when the read is dominated by an own-property guard on the same
-// table and key, e.g.
+// for `lookup[key]` when the read is dominated by an own-property guard on the same
+// lookup and key, e.g.
 //
-//   typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined
-//   if (Object.hasOwn(meaning.parts, part)) { return meaning.parts[part] }
+//   typeof key === "string" && Object.hasOwn(lookup, key) ? lookup[key] : undefined
+//   if (Object.hasOwn(group.fields, field)) { return group.fields[field] }
 //
-// `Object.hasOwn(table, key)` is true only for own properties, so the read cannot reach
+// `Object.hasOwn(lookup, key)` is true only for own properties, so the read cannot reach
 // inherited members such as `__proto__` or `constructor`; the `typeof` check is not needed.
 //
 // The guard is recognised only when:
 //   - it is the test of an enclosing `?:`, `if`, or the left side of `&&` that the read
 //     sits in (the read must be in the guarded branch, and not inside a nested function);
-//   - it contains `Object.hasOwn(table, key)` where `Object` is the global and `table`
+//   - it contains `Object.hasOwn(lookup, key)` where `Object` is the global and `lookup`
 //     is an identifier or a non-computed member chain (`a`, `a.b`, `a.b.c`);
-//   - `table` and `key` resolve to the same variables at the guard and at the read;
-//   - no variable rooted at `table` or `key` is written between the guard and the read,
+//   - `lookup` and `key` resolve to the same variables at the guard and at the read;
+//   - no variable rooted at `lookup` or `key` is written between the guard and the read,
 //     and no function inside the guarded construct writes them.
 // Known limit: a function called (not defined) inside the guarded construct that mutates
-// the table is not seen. Anything else is reported exactly as the upstream rule reports it.
+// the lookup is not seen. Anything else is reported exactly as the upstream rule reports it.
 
 const FUNCTION_TYPES = new Set([
   "FunctionDeclaration",
@@ -60,15 +60,15 @@ function isOwnPropertyGuardedRead (node: ESTree.Node, sourceCode: SourceCodeLike
     return false
   }
 
-  const table = node.object
+  const lookup = node.object
   const key = node.property
-  const tableRoot = chainRoot(table)
+  const tableRoot = chainRoot(lookup)
   const tableVar = tableRoot ? resolveVariable(tableRoot, sourceCode) : null
   const keyVar = resolveVariable(key, sourceCode)
   if (!tableVar || !keyVar) return false
 
   const guardsRead = (test: ESTree.Expression) =>
-    flattenAnd(test).some(c => isHasOwnCheck(c, table, key, sourceCode))
+    flattenAnd(test).some(c => isHasOwnCheck(c, lookup, key, sourceCode))
 
   let child: ESTree.Node = node
   let parent = parentOf(node)
@@ -141,11 +141,11 @@ function flattenAnd (expr: ESTree.Expression): ESTree.Expression[] {
   return [expr]
 }
 
-// `Object.hasOwn(table, key)`, with `Object` not shadowed by a local declaration.
+// `Object.hasOwn(lookup, key)`, with `Object` not shadowed by a local declaration.
 // The key argument is checked against the read's key by the caller's variable comparison.
 function isHasOwnCheck (
   expr: ESTree.Expression,
-  table: ESTree.Node,
+  lookup: ESTree.Node,
   key: ESTree.Identifier,
   sourceCode: SourceCodeLike
 ): boolean {
@@ -163,7 +163,7 @@ function isHasOwnCheck (
 
   const [tableArg, keyArg] = expr.arguments
   return tableArg.type !== "SpreadElement" && keyArg.type !== "SpreadElement"
-    && sameChain(tableArg, table, sourceCode)
+    && sameChain(tableArg, lookup, sourceCode)
     && sameChain(keyArg, key, sourceCode)
 }
 

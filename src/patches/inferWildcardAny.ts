@@ -4,7 +4,7 @@ import { Rule } from "eslint"
 // direct type argument of the reference in the `extends` clause of a conditional type,
 // and that same reference also contains an `infer` type argument:
 //
-//   type In<T> = T extends ChangeDef<infer In, any, any> ? In : never
+//   type In<T> = T extends Operation<infer In, any, any> ? In : never
 //
 // Such an `any` is a wildcard used only to match the shape. It does not escape the match
 // and does not appear in executable code. Every other explicit `any` is reported as before,

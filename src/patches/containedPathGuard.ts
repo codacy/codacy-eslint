@@ -7,18 +7,18 @@ import * as ESTree from "estree"
 // argument is one of these proven-safe shapes:
 //
 //   A. a local call whose helper checks containment before returning the path:
-//        function inside(file) {
-//          const path = resolve(dir, file)
-//          if (!path.startsWith(dir + sep)) throw new Error("outside")
+//        function underRoot(file) {
+//          const path = resolve(base, file)
+//          if (!path.startsWith(base + sep)) throw new Error("outside")
 //          return path
 //        }
-//      Whatever the arguments are, the returned path is under `dir`.
+//      Whatever the arguments are, the returned path is under `base`.
 //
 //   B. a local call whose helper resolves a fixed root against helper parameters only,
 //      and whose call-site arguments are a closed set (string literals, conditionals of
 //      them, or constants bound to them):
 //        function repoFile(name) { return resolve(ROOT, name) }
-//        repoFile("checks.ts")  /  repoFile(flag ? "a.ts" : "b.ts")
+//        repoFile("rules.ts")  /  repoFile(flag ? "a.ts" : "b.ts")
 //
 //   C. a `const` binding whose initializer is one of the above, or a literal.
 //
