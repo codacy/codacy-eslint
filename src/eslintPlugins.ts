@@ -145,12 +145,6 @@ function loadPlugins (): Promise<Plugin[]> {
   return plugins
 }
 
-const baseRules = Array.from(new Linter().getRules().entries())
-  .map(([ruleId, rule]): [string, Rule.RuleModule] => [
-    ruleId,
-    ruleId === "no-unused-vars" ? withMappedTypeKeyExemption(rule) : rule
-  ])
-
 // Rules whose upstream form cannot see a guard, containment check or type-level wildcard
 // that makes a report a false positive. Each wrapper only drops reports it can prove safe.
 const ruleWrappers: Record<string, Record<string, (rule: Rule.RuleModule) => Rule.RuleModule>> = {
@@ -161,16 +155,22 @@ const ruleWrappers: Record<string, Record<string, (rule: Rule.RuleModule) => Rul
   "@typescript-eslint/eslint-plugin": {
     "no-explicit-any": withInferWildcardAnyExemption
   }
+}
+
 let baseRules: [string, Rule.RuleModule][] | undefined
 
 function getBaseRules (): [string, Rule.RuleModule][] {
   baseRules ??= Array.from(new Linter().getRules().entries())
+    .map(([ruleId, rule]): [string, Rule.RuleModule] => [
+      ruleId,
+      ruleId === "no-unused-vars" ? withMappedTypeKeyExemption(rule) : rule
+    ])
   return baseRules
 }
 
 async function getModuleRules (packageName: string) {
   const module = await import(packageName)
-  const rules: Record<string, Rule.RuleModule> = { ...(module.rules || {}) }
+  const rules = { ...(module.rules || {}) }
   for (const [ruleName, wrap] of Object.entries(ruleWrappers[packageName] ?? {})) {
     if (rules[ruleName]) {
       rules[ruleName] = wrap(rules[ruleName])
