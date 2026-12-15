@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<checkstyle version="4.3">
+    <file name="async-try-finally.js">
+        <error source="security-node_detect-unhandled-async-errors" line="11" message="Unhandled errors detected in asynchronous function" severity="warning" />
+        <error source="security-node_detect-unhandled-async-errors" line="21" message="Unhandled errors detected in asynchronous function" severity="warning" />
+        <error source="security-node_detect-unhandled-async-errors" line="29" message="Unhandled errors detected in asynchronous function" severity="warning" />
+    </file>
+    <file name="event-emit-error-argument.js">
+        <error source="security-node_detect-unhandled-event-errors" line="7" message="Missing callback function on error emitter" severity="warning" />
+    </file>
+    <file name="event-listener-concise-arrow.js">
+        <error source="security-node_detect-unhandled-event-errors" line="5" message="Detect inappropriate function body content" severity="warning" />
+    </file>
+    <file name="event-listener-non-call-statement.js">
+        <error source="security-node_detect-unhandled-event-errors" line="8" message="Detect inappropriate function body content" severity="warning" />
+    </file>
+    <file name="event-listener-reference.js">
+        <error source="security-node_detect-unhandled-event-errors" line="5" message="Detect empty function body" severity="warning" />
+        <error source="security-node_detect-unhandled-event-errors" line="7" message="Missing callback function on error listener" severity="warning" />
+    </file>
+    <file name="exception-handler-concise-arrow.js">
+        <error source="security-node_detect-improper-exception-handling" line="2" message="Detect missing process.exit()" severity="warning" />
+    </file>
+    <file name="exception-handler-non-call-statement.js">
+        <error source="security-node_detect-improper-exception-handling" line="5" message="Detect missing process.exit()" severity="warning" />
+        <error source="security-node_detect-improper-exception-handling" line="8" message="Detect missing callback on unhandled exception" severity="warning" />
+    </file>
+</checkstyle>
