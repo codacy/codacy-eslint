@@ -1,11 +1,10 @@
 import { deepEqual, ok, rejects } from "assert"
 import { FileError, Issue } from "codacy-seed"
 import { ESLint } from "eslint"
-import fs from "fs"
-import os from "os"
 import path from "path"
 
 import { lintChunk, lintStubbingMissingPlugins } from "../engineImpl"
+import { createProject } from "./createProject"
 
 const crashingPlugin = {
   "rules": {
@@ -19,15 +18,6 @@ const crashingPlugin = {
       })
     }
   }
-}
-
-function createProject (files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codacy-eslint-"))
-  for (const [name, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, name)), { "recursive": true })
-    fs.writeFileSync(path.join(dir, name), content)
-  }
-  return dir
 }
 
 function issueFiles (results: unknown[]): string[] {

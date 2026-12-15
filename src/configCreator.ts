@@ -10,6 +10,7 @@ import { defaultOptions } from "./eslintDefaultOptions"
 import { getAllRules, getPluginsName } from "./eslintPlugins"
 import { DEBUG, debug } from "./logging"
 import { patternIdToEslint } from "./model/patterns"
+import { createTsconfigForFiles, withProject } from "./tsconfigForFiles"
 
 export async function createEslintConfig (
   srcDirPath: string,
@@ -19,9 +20,10 @@ export async function createEslintConfig (
 
   const options = await generateEslintOptions(srcDirPath, codacyrc)
   const files = generateFilesToAnalyze(codacyrc)
+  const project = options.baseConfig && createTsconfigForFiles(srcDirPath, files, "/tsconfig.json")
 
   debug("config: finished")
-  return [options, files]
+  return [project ? withProject(options, project) : options, files]
 }
 
 function generateFilesToAnalyze(codacyrc: Codacyrc): string[] {
