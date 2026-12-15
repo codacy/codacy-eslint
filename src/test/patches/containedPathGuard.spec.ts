@@ -241,4 +241,18 @@ describe("withContainedPathGuard (detect-non-literal-fs-filename)", () => {
       }
     `), 1)
   })
+
+  it("still reports a helper with a return that bypasses the containment check", () => {
+    strictEqual(countReports(header + `
+      function underRoot(file, flag) {
+        if (flag) return resolve(base, file)
+        const path = resolve(base, file)
+        if (!path.startsWith(base + sep)) throw new Error("outside")
+        return path
+      }
+      export function load(file, flag) {
+        return readFileSync(underRoot(file, flag), "utf8")
+      }
+    `), 1)
+  })
 })

@@ -177,6 +177,8 @@ function hasContainmentCheck (fn: LocalFunction, sourceCode: SourceCodeLike): bo
   const last = statements.length - 1
   const ret = statements[last]
   if (!ret || ret.type !== "ReturnStatement" || !ret.argument || ret.argument.type !== "Identifier") return false
+  // Any other return would hand the caller a path that was never checked
+  if (statements.slice(0, last).some(containsReturn)) return false
   const pName = ret.argument.name
 
   const declIndex = statements.findIndex(s => declaresConst(s, pName))
@@ -274,6 +276,19 @@ function alwaysThrows (statement: ESTree.Statement): boolean {
   for (const s of statement.body) {
     if (s.type === "ThrowStatement") return true
     if (mayExit(s)) return false
+  }
+  return false
+}
+
+function containsReturn (node: ESTree.Node): boolean {
+  if (node.type === "ReturnStatement") return true
+  if (FUNCTION_TYPES.has(node.type)) return false
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue
+    const items: unknown[] = Array.isArray(value) ? value : [value]
+    for (const item of items) {
+      if (item && typeof (item as ESTree.Node).type === "string" && containsReturn(item as ESTree.Node)) return true
+    }
   }
   return false
 }

@@ -66,6 +66,7 @@ function isOwnPropertyGuardedRead (node: ESTree.Node, sourceCode: SourceCodeLike
     node.type !== "MemberExpression"
     || !node.computed
     || node.property.type !== "Identifier"
+    || isWriteTarget(node)
   ) {
     return false
   }
@@ -245,12 +246,41 @@ function* walk (node: ESTree.Node, inFunction: boolean): Generator<[ESTree.Node,
   }
 }
 
+// The exemption covers reads only. An assignment, update, delete or destructuring target
+// is reported as before, since it can change an own property the guard does not protect.
+function isWriteTarget (node: ESTree.Node): boolean {
+  const parent = parentOf(node)
+  if (!parent) return false
+  switch (parent.type) {
+    case "AssignmentExpression":
+    case "AssignmentPattern":
+    case "ForInStatement":
+    case "ForOfStatement":
+      return parent.left === node
+    case "UpdateExpression":
+    case "ArrayPattern":
+    case "RestElement":
+      return true
+    case "UnaryExpression":
+      return parent.operator === "delete"
+    case "Property": {
+      const grandparent = parentOf(parent)
+      return parent.value === node && grandparent?.type === "ObjectPattern"
+    }
+    default:
+      return false
+  }
+}
+
 function writeTargets (node: ESTree.Node): ESTree.Identifier[] {
   switch (node.type) {
     case "AssignmentExpression":
       return patternIdentifiers(node.left)
     case "UpdateExpression":
       return patternIdentifiers(node.argument)
+    // `delete lookup[key]` can expose an inherited property of the same name to a later read
+    case "UnaryExpression":
+      return node.operator === "delete" ? patternIdentifiers(node.argument) : []
     case "VariableDeclarator":
       return patternIdentifiers(node.id)
     case "ForInStatement":

@@ -210,4 +210,23 @@ describe("withOwnPropertyGuard (detect-object-injection)", () => {
         return lookup[key]
       }`), 1)
   })
+
+  it("still reports a guarded assignment to the same table and key", () => {
+    strictEqual(countReports(lookup + `
+      function f(key) {
+        if (typeof key === "string" && Object.hasOwn(lookup, key)) {
+          lookup[key] = true
+        }
+      }`), 1)
+  })
+
+  it("still reports a read after delete on the same table, and the delete itself", () => {
+    strictEqual(countReports(lookup + `
+      function f(key) {
+        if (typeof key === "string" && Object.hasOwn(lookup, key)) {
+          delete lookup[key]
+          return lookup[key]
+        }
+      }`), 2)
+  })
 })
