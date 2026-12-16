@@ -90,6 +90,39 @@ You may need to test changes that comes from our [codacy-engine-typescript-seed]
 
 5.  Publish your docker locally as normal: `docker build -t codacy-eslint:local .`
 
+## Patching rules
+
+Some upstream rules report code that is provably safe. Instead of disabling the whole rule, this repo wraps it in a **patch**: a function that takes the upstream rule and returns a rule with the same ID and metadata, which only drops a report when it can prove the flagged code is safe. Upstream still runs and decides what is reported, and a patch never adds a finding.
+
+Current patches live in [`src/patches/`](src/patches/), and each one is wired in [`src/eslintPlugins.ts`](src/eslintPlugins.ts) (see `ruleWrappers` for the rule-to-patch map, and the mapped-type `no-unused-vars` wrapper in `getAllRules`/`baseRules`):
+
+| Rule | Patch | What it exempts |
+| --- | --- | --- |
+| `eslint-plugin-security/detect-object-injection` | `objectInjectionGuard.ts` | `table[key]` read inside the branch guarded by `Object.hasOwn(table, key)` on the same table and key |
+| `eslint-plugin-security/detect-non-literal-fs-filename` | `containedPathGuard.ts` | Path arguments that come from a local helper which checks containment before returning, or from a fixed root with closed call-site arguments |
+| `@typescript-eslint/no-explicit-any` | `inferWildcardAny.ts` | An `any` used only as a direct argument of an `extends` reference that also contains an `infer` |
+| `no-unused-vars` (core) | `tsMappedTypeKeyBinder.ts` | The key binder of a TypeScript mapped type, e.g. `{ [P in K]: string }` |
+
+Each patch is deliberately narrow: anything that does not match its shape is reported exactly as before. The exact shapes and their limits are documented in the header comment of each file.
+
+Tests for each patch live next to the existing ones in [`src/test/patches/`](src/test/patches/). They include both "still reports" cases (unguarded reads, unconstrained paths, explicit `any` in runtime code, real unused variables) and "does not report" cases.
+
+### Adding or changing a patch
+
+1. Put the patch in `src/patches/<name>.ts` as a `withXxx(rule: Rule.RuleModule): Rule.RuleModule` function. It must keep `meta` and only filter reports, never add them.
+2. Register it in `ruleWrappers` in `src/eslintPlugins.ts` (or wrap the core rule in `baseRules` for rules that are not in a plugin module).
+3. Add tests in `src/test/patches/<name>.spec.ts` covering both the cases it should suppress and the cases it must still report.
+4. Run `npm test`. Patches keep each rule's `meta`, so they should not change the generated docs; run `npm run build:docs` and check that `docs/` has no diff.
+
+### Known limits
+
+Patches only drop reports they can prove safe, so the following are not detected and remain possible:
+
+- **Object injection:** a function called (not defined) inside the guarded branch that mutates the lookup is not seen. A member-chain lookup such as `group.fields[key]` is evaluated twice, so a getter that returns a different object each time is not detected.
+- **Filesystem paths:** the containment check compares path strings. `resolve` does not follow symlinks, so a symlink inside the root that points outside it passes the check.
+
+Use a patch when the rule is correct in general but cannot see a guard or type-level pattern that makes a specific report safe. Use [`src/blacklist.ts`](src/blacklist.ts) only when the rule cannot run in the container at all, since a blacklisted rule's results are dropped entirely.
+
 ## Limitations
 
 ### Incompatible rules

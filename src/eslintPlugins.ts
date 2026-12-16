@@ -1,6 +1,10 @@
 import { Linter, Rule } from "eslint"
 
 import { isBlacklisted } from "./blacklist"
+import { withContainedPathGuard } from "./patches/containedPathGuard"
+import { withInferWildcardAnyExemption } from "./patches/inferWildcardAny"
+import { withMappedTypeKeyExemption } from "./patches/tsMappedTypeKeyBinder"
+import { withOwnPropertyGuard } from "./patches/objectInjectionGuard"
 
 export interface Plugin {
   "packageName": string;
@@ -141,16 +145,38 @@ function loadPlugins (): Promise<Plugin[]> {
   return plugins
 }
 
+// Rules whose upstream form cannot see a guard, containment check or type-level wildcard
+// that makes a report a false positive. Each wrapper only drops reports it can prove safe.
+const ruleWrappers: Record<string, Record<string, (rule: Rule.RuleModule) => Rule.RuleModule>> = {
+  "eslint-plugin-security": {
+    "detect-object-injection": withOwnPropertyGuard,
+    "detect-non-literal-fs-filename": withContainedPathGuard
+  },
+  "@typescript-eslint/eslint-plugin": {
+    "no-explicit-any": withInferWildcardAnyExemption
+  }
+}
+
 let baseRules: [string, Rule.RuleModule][] | undefined
 
 function getBaseRules (): [string, Rule.RuleModule][] {
   baseRules ??= Array.from(new Linter().getRules().entries())
+    .map(([ruleId, rule]): [string, Rule.RuleModule] => [
+      ruleId,
+      ruleId === "no-unused-vars" ? withMappedTypeKeyExemption(rule) : rule
+    ])
   return baseRules
 }
 
 async function getModuleRules (packageName: string) {
   const module = await import(packageName)
-  return module.rules || []
+  const rules = { ...(module.rules || {}) }
+  for (const [ruleName, wrap] of Object.entries(ruleWrappers[packageName] ?? {})) {
+    if (rules[ruleName]) {
+      rules[ruleName] = wrap(rules[ruleName])
+    }
+  }
+  return rules
 }
 
 async function getPluginsRules (): Promise<[string, Rule.RuleModule][]> {
