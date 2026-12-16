@@ -21,8 +21,12 @@ import * as ESTree from "estree"
 //   - `lookup` and `key` resolve to the same variables at the guard and at the read;
 //   - no variable rooted at `lookup` or `key` is written between the guard and the read,
 //     and no function inside the guarded construct writes them.
-// Known limit: a function called (not defined) inside the guarded construct that mutates
-// the lookup is not seen. Anything else is reported exactly as the upstream rule reports it.
+// Known limits:
+//   - a function called (not defined) inside the guarded construct that mutates the lookup
+//     is not seen;
+//   - a member-chain lookup (`group.fields[key]`) is evaluated twice, once by the guard and
+//     once by the read. A getter that returns a different object each time is not detected.
+// Anything else is reported exactly as the upstream rule reports it.
 
 const LOOP_TYPES = new Set([
   "WhileStatement",

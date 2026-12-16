@@ -28,6 +28,10 @@ import * as ESTree from "estree"
 //
 // Anything else, including a local helper without the containment check and with a
 // non-closed argument, is reported exactly as the upstream rule reports it.
+//
+// Known limit: the containment check is lexical. `resolve` does not follow symlinks, so a
+// symlink inside the root that points outside it passes the check. Static analysis cannot
+// see the filesystem, so this is not detected.
 
 const MAX_DEPTH = 5
 const PATH_MODULES = new Set(["path", "node:path"])

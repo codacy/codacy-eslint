@@ -114,6 +114,13 @@ Tests for each patch live next to the existing ones in [`src/test/patches/`](src
 3. Add tests in `src/test/patches/<name>.spec.ts` covering both the cases it should suppress and the cases it must still report.
 4. Run `npm test`. Patches keep each rule's `meta`, so they should not change the generated docs; run `npm run build:docs` and check that `docs/` has no diff.
 
+### Known limits
+
+Patches only drop reports they can prove safe, so the following are not detected and remain possible:
+
+- **Object injection:** a function called (not defined) inside the guarded branch that mutates the lookup is not seen. A member-chain lookup such as `group.fields[key]` is evaluated twice, so a getter that returns a different object each time is not detected.
+- **Filesystem paths:** the containment check compares path strings. `resolve` does not follow symlinks, so a symlink inside the root that points outside it passes the check.
+
 Use a patch when the rule is correct in general but cannot see a guard or type-level pattern that makes a specific report safe. Use [`src/blacklist.ts`](src/blacklist.ts) only when the rule cannot run in the container at all, since a blacklisted rule's results are dropped entirely.
 
 ## Limitations
