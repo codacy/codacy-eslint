@@ -363,7 +363,7 @@
     "newrelic": "^13.6.5",
     "next": "^15.4.6",
     "npm": "^10.8.0",
-    "npm-check-updates": "^16.14.20",
+    "npm-check-updates": "^23.1.0",
     "nx": "^19.0.4",
     "patch-package": "^8.0.1",
     "prettier": "^3.2.5",
