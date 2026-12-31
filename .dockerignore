@@ -6,6 +6,7 @@
 !/docs
 !/package.json
 !/package-lock.json
+!/patches
 !/tsconfig.json
 !/tsconfig.src.json
 !/entrypoint.sh

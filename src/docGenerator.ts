@@ -132,7 +132,8 @@ export class DocGenerator {
     const prefix = prefixSplit(patternId)
 
     // Exclude "@typescript-eslint/no-unsafe-*" as defaults for now
-    if (patternId.startsWith("@typescript-eslint/no-unsafe-") || patternId.startsWith("security/detect-object-injection")) {
+    if (patternId.startsWith("@typescript-eslint/no-unsafe-") || patternId.startsWith("security/detect-object-injection")
+      || patternId.startsWith("security-node/detect-unhandled-")) {
       return false
     }
 

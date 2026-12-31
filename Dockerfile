@@ -1,8 +1,10 @@
 FROM node:lts-alpine3.21 AS builder
 
 COPY package.json package-lock.json ./
+COPY patches patches
 
 RUN npm install --ignore-scripts --legacy-peer-deps --omit=dev &&\
+    npx patch-package --error-on-fail --error-on-warn &&\
     npm cache clean --force
 
 COPY src src

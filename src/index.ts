@@ -1,6 +1,8 @@
 import cp from "child_process"
 import path from "path"
 
+import { engineExitCode } from "./engineExitCode"
+
 function parseTimeoutMilliseconds(timeoutSecondsString?: string): number | undefined {
   if (timeoutSecondsString === undefined) return undefined
   const number = parseInt(timeoutSecondsString)
@@ -19,6 +21,9 @@ if (timeoutMilliseconds !== undefined) {
   }, timeoutMilliseconds);
 }
 
-child.on('exit', (code) => {
-  process.exit(code)
+child.on("exit", (code, signal) => {
+  if (signal !== null) {
+    process.stderr.write(`ESLint engine was killed by ${signal}\n`)
+  }
+  process.exit(engineExitCode(code, signal))
 })

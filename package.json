@@ -32,7 +32,7 @@
     "preupgrade": "npx npm-check-updates -u -x @teambit/react.eslint-config-bit-react,eslint && npx npm-check-updates -u -t minor eslint,eslint-plugin-lodash",
     "upgrade": "npm install --legacy-peer-deps --omit=dev",
     "postupgrade": "npm run build:docs",
-    "postinstall": "npx update-browserslist-db@latest"
+    "postinstall": "patch-package --error-on-fail && npx update-browserslist-db@latest"
   },
   "husky": {
     "hooks": {
@@ -347,7 +347,7 @@
     "eslint-plugin-yml": "^1.14.0",
     "eslint-plugin-you-dont-need-lodash-underscore": "^6.14.0",
     "extract-css-chunks-webpack-plugin": "^4.10.0",
-    "glob": "^10.3.15",
+    "glob": "^14.0.2",
     "graphql-request": "^7.4.0",
     "graphql-ws": "^5.16.0",
     "gts": "^5.3.0",
@@ -366,6 +366,7 @@
     "npm": "^10.8.0",
     "npm-check-updates": "^16.14.20",
     "nx": "^19.0.4",
+    "patch-package": "^8.0.1",
     "prettier": "^3.2.5",
     "prettier-plugin-tailwindcss": "^0.6.6",
     "react": "^18.3.1",
@@ -408,5 +409,11 @@
   },
   "devDependencies": {
     "@trivago/prettier-plugin-sort-imports": "^5.2.2"
+  },
+  "overrides": {
+    "js-yaml@3": "^3.15.3",
+    "js-yaml@4": "^4.3.3",
+    "postcss-selector-parser@6": "^6.1.6",
+    "postcss-selector-parser@7": "^7.1.8"
   }
 }
